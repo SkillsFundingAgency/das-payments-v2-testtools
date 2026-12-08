@@ -2,6 +2,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using NServiceBus;
+using SFA.DAS.Funding.ApprenticeshipEarnings.Types;
 using SFA.DAS.Payments.EarningEvents.Messages.External.Commands;
 using System.Threading.Tasks;
 
@@ -22,7 +23,17 @@ namespace Spike.FM36Tool.Application.DASEarningsBridgeQueue
             _settings = options.Value;
         }
 
-        public async Task SendMessageToServiceBus(CalculateGrowthAndSkillsPayments growthAndSkillsCommand)
+        public Task SendMessageToServiceBus(CalculateGrowthAndSkillsPayments growthAndSkillsCommand)
+        {
+            return SendMessage(growthAndSkillsCommand);
+        }
+
+        public Task SendMessageToServiceBus(WithholdPaymentsForLearningEvent withholdingEvent)
+        {
+            return SendMessage(withholdingEvent);
+        }
+
+        private async Task SendMessage(object message)
         {
             var endpointConfiguration = new EndpointConfiguration("ClientEndpoint");
             endpointConfiguration.UseSerialization<NewtonsoftJsonSerializer>();
@@ -32,14 +43,22 @@ namespace Spike.FM36Tool.Application.DASEarningsBridgeQueue
             var endpointName = _settings.QueueName;
             endpointConfiguration.Conventions()
                                  .DefiningCommandsAs(type => type == typeof(CalculateGrowthAndSkillsPayments));
+            endpointConfiguration.Conventions()
+                                 .DefiningMessagesAs(type => type == typeof(WithholdPaymentsForLearningEvent));
             transport.Routing()
                 .RouteToEndpoint(typeof(CalculateGrowthAndSkillsPayments), endpointName);
+            transport.Routing()
+                .RouteToEndpoint(typeof(WithholdPaymentsForLearningEvent), endpointName);
 
             var endpointInstance = await Endpoint.Start(endpointConfiguration);
-            
-            await endpointInstance.Send(growthAndSkillsCommand);
-
-            await endpointInstance.Stop();
+            try
+            {
+                await endpointInstance.Send(message);
+            }
+            finally
+            {
+                await endpointInstance.Stop();
+            }
         }
     }
 }

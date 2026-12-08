@@ -2,6 +2,7 @@
 
 @using System.Text.Json
 @using System.Text.Json.Serialization
+@using SFA.DAS.Funding.ApprenticeshipEarnings.Types
 @using SFA.DAS.Payments.EarningEvents.Messages.External.Commands
 @using Spike.FM36Tool.Application
 @using Spike.FM36Tool.Application.DASEarningsBridgeQueue
@@ -15,6 +16,13 @@
 </h1>
 
 <EditForm Model=@dasEarningsBridgeQueueTaskData OnSubmit="@SendMessageTask">
+    <div class="form-group">
+        <label for="messageType">Message type</label>
+        <select id="messageType" @bind="messageType" class="form-control">
+            <option value="@MessageType.CalculateGrowthAndSkillsPayments">Calculate growth and skills payments</option>
+            <option value="@MessageType.WithholdPaymentsForLearning">Withhold payments for learning</option>
+        </select>
+    </div>
     <div class="form-row">
         <div class="form-group col-md-12">
             <textarea id="jsonInput" @bind="dasEarningsBridgeQueueTaskData.Message" class="form-control" rows="15"
@@ -35,7 +43,14 @@
 
 @code {
 
+    private enum MessageType
+    {
+        CalculateGrowthAndSkillsPayments,
+        WithholdPaymentsForLearning
+    }
+
     private DasEarningsBridgeQueue dasEarningsBridgeQueueTaskData = new DasEarningsBridgeQueue();
+    private MessageType messageType = MessageType.CalculateGrowthAndSkillsPayments;
     private bool isDisabled;
 
     protected override void OnInitialized()
@@ -59,14 +74,31 @@
                 Converters = { new JsonStringEnumConverter() }
             };
 
-            var growthAndSkillsCommand = JsonSerializer.Deserialize<CalculateGrowthAndSkillsPayments>(
-                dasEarningsBridgeQueueTaskData.Message, options);
-            if (growthAndSkillsCommand == null)
+            switch (messageType)
             {
-                statusMessage = "Invalid message format.";
-                return;
+                case MessageType.CalculateGrowthAndSkillsPayments:
+                    var growthAndSkillsCommand = JsonSerializer.Deserialize<CalculateGrowthAndSkillsPayments>(
+                        dasEarningsBridgeQueueTaskData.Message, options);
+                    if (growthAndSkillsCommand == null)
+                    {
+                        statusMessage = "Invalid message format.";
+                        return;
+                    }
+                    await DASEarningsBridgeQueueService.SendMessageToServiceBus(growthAndSkillsCommand);
+                    break;
+                case MessageType.WithholdPaymentsForLearning:
+                    var withholdingEvent = JsonSerializer.Deserialize<WithholdPaymentsForLearningEvent>(
+                        dasEarningsBridgeQueueTaskData.Message, options);
+                    if (withholdingEvent == null)
+                    {
+                        statusMessage = "Invalid message format.";
+                        return;
+                    }
+                    await DASEarningsBridgeQueueService.SendMessageToServiceBus(withholdingEvent);
+                    break;
+                default:
+                    throw new InvalidOperationException("Unsupported message type.");
             }
-            await DASEarningsBridgeQueueService.SendMessageToServiceBus(growthAndSkillsCommand);
             statusMessage = $"Message sent successfully.";
             dasEarningsBridgeQueueTaskData.Message = string.Empty;
         }
